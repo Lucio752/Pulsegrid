@@ -19,7 +19,8 @@ package slack
 
 import (
 	"bytes"
-	"errors"
+	"fmt"
+	"io/ioutil"
 	"net/http"
 	"time"
 
@@ -30,9 +31,11 @@ import (
 
 // NotifyConfig is the slack notification configuration
 type NotifyConfig struct {
-	WebhookURL string       `yaml:"webhook"`
-	Dry        bool         `yaml:"dry"`
-	Retry      global.Retry `yaml:"retry"`
+	Name       string        `yaml:"name"`
+	WebhookURL string        `yaml:"webhook"`
+	Dry        bool          `yaml:"dry"`
+	Timeout    time.Duration `yaml:"timeout"`
+	Retry      global.Retry  `yaml:"retry"`
 }
 
 // Kind return the type of Notify
@@ -40,12 +43,13 @@ func (c *NotifyConfig) Kind() string {
 	return "slack"
 }
 
-// Config configures the log files
+// Config configures the slack notification
 func (c *NotifyConfig) Config(gConf global.NotifySettings) error {
 	if c.Dry {
-		log.Infof("Notification %s is running on Dry mode!", c.Kind())
+		log.Infof("Notification [%s] - [%s]  is running on Dry mode!", c.Kind(), c.Name)
 	}
 
+	c.Timeout = gConf.NormalizeTimeOut(c.Timeout)
 	c.Retry = gConf.NormalizeRetry(c.Retry)
 
 	log.Infof("[%s] configuration: %+v", c.Kind(), c)
@@ -75,35 +79,24 @@ func (c *NotifyConfig) NotifyStat(probers []probe.Prober) {
 
 // DryNotify just log the notification message
 func (c *NotifyConfig) DryNotify(result probe.Result) {
-	log.Infof("[%s] - %s", c.Kind(), result.SlackBlockJSON())
+	log.Infof("[%s / %s] - %s", c.Kind(), c.Name, result.SlackBlockJSON())
 }
 
 // DryNotifyStat just log the notification message
 func (c *NotifyConfig) DryNotifyStat(probers []probe.Prober) {
-	log.Infof("[%s] - %s", c.Kind(), probe.StatSlackBlockJSON(probers))
+	log.Infof("[%s / %s] - %s", c.Kind(), c.Name, probe.StatSlackBlockJSON(probers))
 }
 
 // SendSlackNotificationWithRetry send the Slack notification with retry
 func (c *NotifyConfig) SendSlackNotificationWithRetry(tag string, msg string) {
 
-	for i := 0; i < c.Retry.Times; i++ {
-		err := c.SendSlackNotification(msg)
-		if err == nil {
-			log.Infof("Successfully Sent the %s to Slack", tag)
-			return
-		}
-
-		log.Debugf("[%s] - %s", c.Kind(), msg)
-		log.Warnf("[%s] Retred to send %d/%d -  %v", c.Kind(), i+1, c.Retry.Times, err)
-
-		// last time no need to sleep
-		if i < c.Retry.Times-1 {
-			time.Sleep(c.Retry.Interval)
-		}
-
+	fn := func() error {
+		log.Debugf("[%s - %s] - %s", c.Kind(), tag, msg)
+		return c.SendSlackNotification(msg)
 	}
-	log.Errorf("[%s] Failed to sent the slack after %d retries!", c.Kind(), c.Retry.Times)
 
+	err := global.DoRetry(c.Kind(), c.Name, tag, c.Retry, fn)
+	probe.LogSend(c.Kind(), c.Name, tag, "", err)
 }
 
 // SendSlackNotification will post to an 'Incoming Webhook' url setup in Slack Apps. It accepts
@@ -124,10 +117,13 @@ func (c *NotifyConfig) SendSlackNotification(msg string) error {
 	}
 
 	defer resp.Body.Close()
-	buf := new(bytes.Buffer)
-	buf.ReadFrom(resp.Body)
+
+	buf, err := ioutil.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
 	if resp.StatusCode != 200 {
-		return errors.New(buf.String())
+		return fmt.Errorf("Error response from Slack [%d] - [%s]", resp.StatusCode, string(buf))
 	}
 	// if buf.String() != "ok" {
 	// 	return errors.New("Non-ok response returned from Slack " + buf.String())
