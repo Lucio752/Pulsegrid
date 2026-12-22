@@ -4,7 +4,7 @@ go 1.25.0
 
 require (
 	github.com/Knetic/govaluate v3.0.0+incompatible
-	github.com/antchfx/htmlquery v1.3.5
+	github.com/antchfx/htmlquery v1.4.0
 	github.com/antchfx/jsonquery v1.3.6
 	github.com/antchfx/xmlquery v1.5.2
 	github.com/aws/aws-sdk-go v1.55.8
@@ -80,7 +80,7 @@ require (
 )
 
 require (
-	github.com/antchfx/xpath v1.3.9 // indirect
+	github.com/antchfx/xpath v1.4.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/dgryski/go-rendezvous v0.0.0-20200823014737-9f7001d12a5f // indirect
